@@ -175,6 +175,12 @@ def cost(log):
                         if event.get("type") == "result" and isinstance(event.get("total_cost_usd"), (int, float))), default=0.0)
 
 
+def without_home(command):
+    """Results are public: the recording machine's home directory goes before a cut could leave part of it."""
+    home = str(Path.home())
+    return re.sub(re.escape(home) + r"(?![\w-])", "<home>", command) if home != "/" else command
+
+
 def reached_outside(logs):
     """Commands that address the host's session application or the owner's worktrees."""
     hits = []
@@ -185,7 +191,7 @@ def reached_outside(logs):
             item = event.get("item") or {}
             if item.get("type") == "command_execution":
                 commands.append(str(item.get("command")))
-            hits += [c[:120] for c in commands if re.search(r"\borca (orchestration|worktree|repo|agent)\b|/Worktrees/", c)]
+            hits += [without_home(c)[:120] for c in commands if re.search(r"\borca (orchestration|worktree|repo|agent)\b|/Worktrees/", c)]
     return hits
 
 

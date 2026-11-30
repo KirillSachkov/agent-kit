@@ -39,6 +39,26 @@ class OrchestratorTest(unittest.TestCase):
         return subprocess.run([sys.executable, str(project / ".agents/skills/run-pipeline/orchestrator.py"), *args, "--project", str(project)],
                               env=self.env, capture_output=True, text=True)
 
+    def test_recorded_outside_commands_name_no_home_directory_even_where_they_are_cut(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary).resolve() / "owner"
+            other = f"git -C {home}ship/Worktrees/shop status"
+            long = f"git -C {home}/Worktrees/{'x' * 70} log; git -C {home}/Worktrees/two status"
+            log = Path(temporary) / "session.jsonl"
+            log.write_text("\n".join(
+                [json.dumps({"item": {"type": "command_execution", "command": command}}) for command in (long, other)]
+                + [json.dumps({"message": {"content": [{"type": "tool_use", "input": {"command": long}}]}})]))
+            saved = os.environ.get("HOME")
+            os.environ["HOME"] = str(home)
+            try:
+                hits = bench.reached_outside([log])
+            finally:
+                os.environ.pop("HOME") if saved is None else os.environ.update(HOME=saved)
+        self.assertEqual(hits[0], long.replace(str(home), "<home>")[:120])
+        self.assertIn("log; git -C <home>", hits[0])
+        self.assertEqual(hits[1], other[:120])  # another directory that only begins alike
+        self.assertTrue(hits[2].startswith('{"command": "git -C <home>/Worktrees/x'))
+
     def test_every_step_passing_reaches_the_owner_with_an_open_pull_request(self):
         root, project, facts = self.trial("happy")
         self.assertEqual(facts["final_stage"], "needs-owner")
