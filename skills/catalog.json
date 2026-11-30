@@ -101,7 +101,7 @@
     {
       "provider": "agent-kit",
       "skill": "grill-me",
-      "group": "engineering",
+      "group": "core",
       "source": "engineering/grill-me",
       "internal": false,
       "dependencies": [
@@ -131,14 +131,14 @@
     {
       "provider": "agent-kit",
       "skill": "grilling",
-      "group": "engineering",
+      "group": "core",
       "source": "engineering/grilling",
       "internal": false
     },
     {
       "provider": "agent-kit",
       "skill": "handoff",
-      "group": "engineering",
+      "group": "core",
       "source": "engineering/handoff",
       "internal": false
     },
@@ -221,7 +221,7 @@
     {
       "provider": "agent-kit",
       "skill": "research",
-      "group": "engineering",
+      "group": "core",
       "source": "engineering/research",
       "internal": false
     },
@@ -280,14 +280,14 @@
     {
       "provider": "agent-kit",
       "skill": "teach",
-      "group": "engineering",
+      "group": "core",
       "source": "engineering/teach",
       "internal": false
     },
     {
       "provider": "agent-kit",
       "skill": "to-questionnaire",
-      "group": "engineering",
+      "group": "core",
       "source": "engineering/to-questionnaire",
       "internal": false
     },
@@ -368,7 +368,7 @@
     {
       "provider": "agent-kit",
       "skill": "writing-for-agents",
-      "group": "engineering",
+      "group": "core",
       "source": "engineering/writing-for-agents",
       "internal": false
     }

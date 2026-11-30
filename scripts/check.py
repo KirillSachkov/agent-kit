@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import upstream  # noqa: E402
 
+SECTIONS = ("core", "engineering")
+
 
 def git(*args):
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
@@ -85,6 +87,19 @@ def invocation_errors(name, skill_md, openai_yaml, upstream_skill_md=None):
     return errors
 
 
+def section_errors(items):
+    """A section is a catalog group. Core stands alone, so nothing in it may install an engineering skill."""
+    groups = {item["skill"]: item.get("group") for item in items}
+    errors = [f"{name}: unknown section {group!r}; use one of {', '.join(SECTIONS)}"
+              for name, group in groups.items() if group not in SECTIONS]
+    for item in items:
+        for dependency in item.get("dependencies", []):
+            if (item.get("group") == "core" and not dependency.get("reference")
+                    and groups.get(dependency["skill"]) == "engineering"):
+                errors.append(f"{item['skill']}: a core skill depends on the engineering skill {dependency['skill']}")
+    return errors
+
+
 def upstream_skill_files():
     """Map local skill names to the pristine SKILL.md text of the Matt and pstack baselines."""
     base = ROOT / "provenance/upstream"
@@ -108,6 +123,7 @@ def check_structure():
         errors.append("duplicate skill names")
     if set(catalog["providers"]) != {"agent-kit"}:
         errors.append("public catalog must have one provider")
+    errors.extend(section_errors(items))
     found = set()
     pristine = upstream_skill_files()
     for item in items:
