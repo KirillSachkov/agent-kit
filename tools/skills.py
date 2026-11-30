@@ -113,13 +113,30 @@ def skill_description(skill_md):
     return ""
 
 
-def list_skills(catalog, catalog_dir, provider_name, ref):
+def section_skills(rows, sections):
+    """Name the released skills of the requested sections. A section is a catalog row's group."""
+    names = []
+    released = [row for row in rows if not row.get("internal")]
+    for section in sections:
+        members = [row["skill"] for row in released if row.get("group") == section]
+        if not members:
+            known = ", ".join(sorted({row["group"] for row in released if row.get("group")})) or "none"
+            raise SkillsError(f"No released skills in section {section!r}; sections in this catalog: {known}")
+        names += members
+    return list(dict.fromkeys(names))
+
+
+def list_skills(catalog, catalog_dir, provider_name, ref, sections=()):
     if ref:
         provider, entries = release(catalog, catalog_dir, provider_name, ref)
         rows = entries.values()
     else:
         rows = catalog.get("skills", [])
+    rows = list(rows)
+    section_skills(rows, sections)
     for entry in rows:
+        if sections and entry["group"] not in sections:
+            continue
         state = " (internal)" if entry.get("internal") else ""
         print(f"{entry['group']}/{entry['skill']} [{entry['provider']}]{state}")
         if ref:
@@ -208,15 +225,19 @@ def resolve_manifest(manifest, catalog, catalog_dir):
     return resolved
 
 
-def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, client, features=(), keep=False):
-    """Add the named skills (None: every released one) to the project's manifest at ref. With keep, a skill
-    the project already has and the release still carries moves to ref too, so nothing falls behind or out."""
+def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, client, features=(), sections=(),
+                    keep=False):
+    """Add skills to the project's manifest at ref: the named ones, or with names None those of the sections,
+    or else every released one. With keep, a skill the project already has and the release still carries
+    moves to ref too, so nothing falls behind or out."""
     _, rows = release(catalog, catalog_dir, provider_name, ref)
-    select_all = names is None
-    if select_all:
+    in_bulk = names is None
+    if in_bulk and sections:
+        names = section_skills(rows.values(), sections)
+    elif in_bulk:
         names = [name for name, row in rows.items() if not row.get("internal")]
     if not names:
-        raise SkillsError("Select at least one released skill (or --all)")
+        raise SkillsError("Select at least one released skill (or --section, or --all)")
     available_features = {dep["feature"] for row in rows.values() for dep in row.get("dependencies", [])
                           if "feature" in dep}
     unknown = set(features) - available_features
@@ -237,7 +258,7 @@ def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, cl
             raise SkillsError(f"Provider conflict at {destination}")
         roots[destination] = entry
         enabled = set(features)
-        if select_all:
+        if in_bulk:
             enabled.update(selected_features.get(destination, []))
         if enabled:
             selected_features[destination] = sorted(enabled)
@@ -255,7 +276,7 @@ def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, cl
     # A skill that left this provider's catalog stays recorded at its old revision without pulling its
     # old dependencies in; the setup tool removes it, or refuses when the project edited it.
     left = [roots.pop(destination) for destination, entry in list(roots.items())
-            if select_all and entry["provider"] == provider_name and entry["skill"] not in rows]
+            if in_bulk and entry["provider"] == provider_name and entry["skill"] not in rows]
     if keep:
         left += [entry for entry in existing if entry not in left
                  and entry["provider"] == provider_name and entry["skill"] not in rows]
@@ -297,10 +318,11 @@ def preflight_selection(project, catalog, catalog_dir, manifest):
                 raise SkillsError(f"Unmanaged destination differs from its pinned copy: {entry['destination']}")
 
 
-def select(project, catalog, catalog_dir, provider_name, ref, names, client, apply, features=()):
+def select(project, catalog, catalog_dir, provider_name, ref, names, client, apply, features=(),
+           sections=()):
     path = safe_path(project, ".agents/skills-manifest.json")
     before = path.read_text() if path.exists() else ""
-    manifest = select_manifest(project, catalog, catalog_dir, provider_name, ref, names, client, features)
+    manifest = select_manifest(project, catalog, catalog_dir, provider_name, ref, names, client, features, sections)
     preflight_selection(project, catalog, catalog_dir, manifest)
     explain_selection(manifest)
     after = json.dumps(manifest, indent=2) + "\n"
@@ -634,18 +656,20 @@ def main(argv=None):
     selection.add_argument("--all", action="store_true", help="select every released skill at --ref")
     parser.add_argument("--feature", action="append", default=[], help="enable a conditional dependency; repeatable")
     selection.add_argument("--skill", action="append", default=[], help="explicit skill for select; repeatable")
+    selection.add_argument("--section", action="append", default=[], help="every released skill of a catalog "
+                           "section for select, or the sections to list; repeatable")
     parser.add_argument("--client", choices=["codex", "claude", "both"], help="discovery clients for select")
     parser.add_argument("--apply", action="store_true", help="write select's manifest; otherwise preview only")
     args = parser.parse_args(argv)
     try:
         catalog = read_json(args.catalog)
         if args.command == "list":
-            list_skills(catalog, args.catalog.parent, args.provider, args.ref)
+            list_skills(catalog, args.catalog.parent, args.provider, args.ref, args.section)
             return 0
         project = args.project.resolve(strict=True)
         if args.command == "select":
-            select(project, catalog, args.catalog.parent, args.provider, args.ref, None if args.all else args.skill,
-                   args.client, args.apply, args.feature)
+            select(project, catalog, args.catalog.parent, args.provider, args.ref,
+                   None if args.all or args.section else args.skill, args.client, args.apply, args.feature, args.section)
             return 0
         manifest = resolve_manifest(read_json(safe_path(project, ".agents/skills-manifest.json")), catalog, args.catalog.parent)
         items, lock, installation = plan(project, catalog, args.catalog.parent, manifest)

@@ -340,11 +340,12 @@ class SkillsCLI(unittest.TestCase):
         self.assertEqual(self.manifest.read_bytes(), before)
         self.assertEqual((other / "SKILL.md").read_text(), "Keep installed provider\n")
 
-    def pinned_catalog(self, graph):
+    def pinned_catalog(self, graph, sections=()):
         # The consumer catalog locates the provider. Only the committed inventory describes a release.
         catalog = {"schema_version": 1, "providers": {"test": {
             "repository": str(self.provider), "skills_prefix": "skills", "catalog_path": "release.json"}},
-            "skills": [{"provider": "test", "skill": name, "group": "engineering", "dependencies": edges}
+            "skills": [{"provider": "test", "skill": name, "dependencies": edges,
+                        "group": dict(sections).get(name, "engineering")}
                        for name, edges in graph.items()]}
         for name in graph:
             folder = self.provider / "skills" / name
@@ -405,6 +406,51 @@ class SkillsCLI(unittest.TestCase):
         self.invoke("select", "--skill", "grilling", "--ref", new, "--apply")
         self.assertEqual([e["skill"] for e in json.loads(self.manifest.read_text())["skills"]], ["grilling"])
         self.invoke("select", "--skill", "recap", "--ref", new, success=False)
+
+    def test_a_section_selects_exactly_its_skills_and_their_dependencies(self):
+        before = self.pinned_catalog({"ask": [], "tdd": []})
+        ref = self.pinned_catalog({"interview": [{"skill": "method", "reason": "Ask well."},
+                                                 {"skill": "record", "feature": "notes", "reason": "Keep notes."}],
+                                   "method": [], "record": [], "ask": [], "tdd": []},
+                                  {"interview": "core", "ask": "core", "record": "records"})
+        self.manifest.unlink()
+        listing = self.invoke("list", "--section", "core", "--ref", ref).stdout
+        self.assertIn("core/ask", listing)
+        self.assertNotIn("tdd", listing)
+        self.assertNotIn("tdd", self.invoke("list", "--section", "core").stdout)
+        for wanted, flags in [({"interview", "ask", "method"}, ("--section", "core")),
+                              ({"interview", "ask", "method", "record"}, ("--section", "core", "--section", "records")),
+                              ({"interview", "ask", "method", "record"}, ("--section", "core", "--feature", "notes"))]:
+            with self.subTest(flags=flags):
+                self.invoke("select", *flags, "--ref", ref, "--apply")
+                self.assertEqual({entry["skill"] for entry in json.loads(self.manifest.read_text())["skills"]}, wanted)
+                self.manifest.unlink()
+        for command in ("select", "list"):
+            for section, at in (("cores", ref), ("", ref), ("core", before)):
+                with self.subTest(command=command, section=section, at=at):
+                    flags = ("--apply",) if command == "select" else ()
+                    failed = self.invoke(command, "--section", section, "--ref", at, *flags, success=False)
+                    self.assertIn(f"No released skills in section '{section}'", failed.stderr)
+                    self.assertIn("engineering", failed.stderr)
+        for other in (("--all",), ("--skill", "ask")):
+            self.assertIn("not allowed with", self.invoke("select", "--section", "core", *other, "--ref", ref,
+                                                          "--apply", success=False).stderr)
+        self.assertEqual(list((self.project / ".agents").iterdir()), [])
+        self.invoke("select", "--section", "core", "--ref", ref, "--apply")
+        self.invoke("install")
+        self.invoke("check")
+        self.assertEqual({p.name for p in (self.project / ".agents/skills").iterdir()}, {"interview", "ask", "method"})
+
+    def test_a_section_adds_to_the_selection_and_keeps_each_skills_features(self):
+        ref = self.pinned_catalog({"interview": [{"skill": "record", "feature": "notes", "reason": "Keep notes."}],
+                                   "record": [], "tdd": []}, {"interview": "core"})
+        self.manifest.unlink()
+        self.invoke("select", "--skill", "tdd", "--ref", ref, "--apply")
+        self.invoke("select", "--skill", "interview", "--feature", "notes", "--ref", ref, "--apply")
+        self.invoke("select", "--section", "core", "--ref", ref, "--apply")
+        manifest = json.loads(self.manifest.read_text())
+        self.assertEqual({entry["skill"] for entry in manifest["skills"]}, {"tdd", "interview", "record"})
+        self.assertEqual(manifest["selection_features"], {".agents/skills/interview": ["notes"]})
 
     def test_dependency_cycles_missing_skills_and_unknown_features_stop_selection(self):
         self.manifest.unlink()
