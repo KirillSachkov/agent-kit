@@ -270,6 +270,36 @@ def write_documents(project, edits):
             raise
 
 
+@contextmanager
+def set_aside(project, destinations):
+    """Keep retired skills beside the other previous copies. They leave before the install, which writes the
+    lock last and undoes itself, so a failure anywhere puts them back under the lock that still names them."""
+    if not destinations:
+        yield
+        return
+    backups = skills.safe_path(project, ".agents/skills-backups")
+    created = not backups.exists()
+    backups.mkdir(exist_ok=True)
+    kept = None
+    moves = []
+    try:
+        kept = Path(tempfile.mkdtemp(prefix="retired-", dir=backups))
+        for destination in destinations:
+            source = skills.safe_path(project, destination)
+            moves.append((source, kept / source.name))
+            os.replace(*moves[-1])
+        yield
+    except BaseException:
+        for source, backup in reversed(moves):
+            if backup.exists():
+                os.replace(backup, source)
+        if kept is not None:
+            kept.rmdir()
+        if created:
+            backups.rmdir()
+        raise
+
+
 def describe(result, project, ref, *, full):
     for note in result.notes:
         print(note)
@@ -341,17 +371,11 @@ def main(argv=None):
                 if latest != result:
                     raise ERROR("Project changed during setup; preview the updated plan")
                 if latest.edits or latest.changed or latest.needs_link():
-                    with write_documents(project, latest.edits):
+                    with write_documents(project, latest.edits), set_aside(project, latest.retired):
                         if latest.changed or latest.needs_link() or latest.retired:
                             # Report only after the whole setup is committed, even if stdout closes.
                             with redirect_stdout(io.StringIO()):
                                 skills.install(project, latest.items, latest.skill_lock, client_link=latest.link)
-                        if latest.retired:  # kept beside the other previous copies, not deleted
-                            backups = skills.safe_path(project, ".agents/skills-backups")
-                            backups.mkdir(exist_ok=True)
-                            kept = Path(tempfile.mkdtemp(prefix="retired-", dir=backups))
-                            for destination in latest.retired:
-                                os.replace(skills.safe_path(project, destination), kept / Path(destination).name)
                     print(f"Applied complete setup at {args.ref}.")
         finally:
             if created:

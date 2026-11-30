@@ -533,6 +533,48 @@ class SetupTest(unittest.TestCase):
         self.assertFalse((self.project / ".agents/skills/leaving").exists())
         self.assertTrue((self.project / "src/SKILL.md").is_file())
 
+    def test_a_failure_around_retiring_restores_everything_and_setup_can_be_repeated(self):
+        for name in ("first", "second"):
+            self.add_skill(name)
+        self.ref = self.release("Add skills that later leave")
+        self.setup("--apply")
+        self.retire("first", "second")
+        shutil.rmtree(self.project / ".agents/skills-backups")  # so that a leftover would show
+        before = self.snapshot()
+        script = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv.pop(1))
+import setup
+fault = sys.argv.pop(1)
+replace = os.replace
+def fail(source, destination):
+    source, destination = Path(source), Path(destination)
+    retiring = destination.parent.name.startswith('retired-')
+    if fault == 'before-move' and retiring and source.name == 'second':
+        raise OSError('injected move failure')
+    if fault == 'before-copy' and source.parent.name.startswith('.skills-stage-') and source.name == '0':
+        raise OSError('injected install failure')
+    replace(source, destination)
+    if fault == 'after-move' and retiring and source.name == 'second':
+        raise KeyboardInterrupt('injected interrupt')
+    if fault == 'after-lock' and source.name == 'lock.json':
+        raise KeyboardInterrupt('injected interrupt')
+os.replace = fail
+sys.exit(setup.main(sys.argv[1:]))
+"""
+        for fault in ("before-move", "after-move", "before-copy", "after-lock"):
+            with self.subTest(fault=fault):
+                result = subprocess.run([sys.executable, "-c", script, self.provider / "tools", fault, "--project",
+                                         self.project, "--ref", self.ref, "--apply"],
+                                        capture_output=True, text=True, env=self.env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("injected", result.stderr)
+                self.assertEqual(self.snapshot(), before)
+        self.setup("--apply")
+        self.assertEqual(self.installed(), {"probe"})
+        self.assertIn("No changes.", self.setup("--apply"))
+
     def test_installer_failure_restores_setup_and_prior_backups(self):
         (self.project / "AGENTS.md").write_text("Keep project instructions.\n")
         self.setup("--apply")
