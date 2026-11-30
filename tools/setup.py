@@ -170,11 +170,14 @@ def build_plan(project, ref, client, sections=()):
             manifest["dependency_reasons"] = reasons
     # A skill that left the Kit is removed when the project never edited it. An edited copy is refused
     # like any other edited skill, so the owner reconciles it first.
-    departed = [entry["destination"] for entry in manifest["skills"]
-                if entry["provider"] == PROVIDER and entry["skill"] not in released
-                and skills.safe_path(project, entry["destination"]).is_dir()]
+    departed = [entry for entry in manifest["skills"]
+                if entry["provider"] == PROVIDER and entry["skill"] not in released]
     retired = []
-    for destination in departed:
+    for entry in departed:
+        skills.check_destination(entry, recorded)
+        destination = entry["destination"]
+        if not skills.safe_path(project, destination).is_dir():
+            continue
         installed = skills.digest(skills.folder_files(skills.safe_path(project, destination)))
         if installed != recorded.get(destination, {}).get("sha256"):
             raise ERROR(f"Refusing locally edited copy: {destination}")

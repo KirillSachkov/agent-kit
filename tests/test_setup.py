@@ -496,6 +496,43 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(self.installed(), {"interview", "method", "notes", "probe", "tdd"})
         self.assertIn("No changes.", self.setup("--apply"))
 
+    def retire(self, *names):
+        """Release the Kit without these skills, and with another one changed."""
+        catalog = self.provider / "skills/catalog.json"
+        inventory = json.loads(catalog.read_bytes())
+        inventory["skills"] = [row for row in inventory["skills"] if row["skill"] not in names]
+        catalog.write_text(json.dumps(inventory))
+        (self.provider / "skills/engineering/probe/reference.txt").write_text("v2\n")
+        self.ref = self.release("Retire " + ", ".join(names))
+
+    def test_retiring_moves_only_a_managed_skill_folder_of_this_provider(self):
+        self.add_skill("leaving")
+        self.ref = self.release("Add a skill that later leaves")
+        self.setup("--apply")
+        self.retire("leaving")
+        manifest_path, lock_path = (self.project / f".agents/skills-{name}.json" for name in ("manifest", "lock"))
+        manifest, lock = manifest_path.read_text(), lock_path.read_text()
+        shutil.copytree(self.project / ".agents/skills/leaving", self.project / "src")
+        other = json.loads(lock)
+        other["skills"][".agents/skills/leaving"]["provider"] = "other"
+        renamed = json.loads(lock)
+        renamed["skills"][".agents/skills/leaving"]["skill"] = "another"
+        outside = [text.replace('".agents/skills/leaving"', '"src"') for text in (manifest, lock)]
+        for changed, message in ((outside, "Unsafe destination: src"),
+                                 ((manifest, json.dumps(other)), "identity conflict at .agents/skills/leaving"),
+                                 ((manifest, json.dumps(renamed)), "identity conflict at .agents/skills/leaving")):
+            with self.subTest(message=message):
+                manifest_path.write_text(changed[0])
+                lock_path.write_text(changed[1])
+                before = self.snapshot()
+                self.assertIn(message, self.setup("--apply", status=1))
+                self.assertEqual(self.snapshot(), before)
+        manifest_path.write_text(manifest)
+        lock_path.write_text(lock)
+        self.setup("--apply")
+        self.assertFalse((self.project / ".agents/skills/leaving").exists())
+        self.assertTrue((self.project / "src/SKILL.md").is_file())
+
     def test_installer_failure_restores_setup_and_prior_backups(self):
         (self.project / "AGENTS.md").write_text("Keep project instructions.\n")
         self.setup("--apply")

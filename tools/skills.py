@@ -480,6 +480,17 @@ def client_discovery(project, manifest):
     return source, target
 
 
+def check_destination(entry, installed):
+    """Only a folder of the skills directory that the lock does not give to another skill may be managed."""
+    destination = entry["destination"]
+    if not re.fullmatch(r"\.agents/skills/[a-z0-9][a-z0-9-]*", destination):
+        raise SkillsError(f"Unsafe destination: {destination}")
+    previous = installed.get(destination)
+    if previous is not None and any(previous.get(key) != entry[key] for key in ("provider", "skill")):
+        raise SkillsError(f"Installed skill identity conflict at {destination}: "
+                          f"{previous.get('provider')}/{previous.get('skill')} is already managed there")
+
+
 def plan(project, catalog, catalog_dir, manifest=None):
     if manifest is None:
         manifest = read_json(safe_path(project, ".agents/skills-manifest.json"))
@@ -499,12 +510,7 @@ def plan(project, catalog, catalog_dir, manifest=None):
     for entry in manifest["skills"]:
         if not isinstance(entry, dict):
             raise SkillsError("Skill entries must be objects")
-        if not re.fullmatch(r"\.agents/skills/[a-z0-9][a-z0-9-]*", entry["destination"]):
-            raise SkillsError(f"Unsafe destination: {entry['destination']}")
-        previous = lock["skills"].get(entry["destination"])
-        if previous is not None and any(previous.get(key) != entry[key] for key in ("provider", "skill")):
-            raise SkillsError(f"Installed skill identity conflict at {entry['destination']}: "
-                              f"{previous.get('provider')}/{previous.get('skill')} is already managed there")
+        check_destination(entry, lock["skills"])
         provider, _ = release(catalog, catalog_dir, entry["provider"], entry["ref"])
         wanted = source_files(provider, entry, catalog_dir)
         if installation == "source-links":
