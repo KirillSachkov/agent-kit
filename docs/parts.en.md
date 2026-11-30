@@ -6,6 +6,8 @@ The Kit has eight parts. Each part works alone: it has its own skills, input and
 
 “You” under “Who starts it” means invoking by name: `/name` in Claude Code, `$name` in Codex. “Agent” means either the agent or you can invoke it.
 
+Parts describe the development flow. For installation the skills also fall into two [sections](distribution.md#take-one-section). `core` is for work of any kind: `grilling`, `grill-me`, `to-questionnaire`, `teach`, `writing-for-agents`, `handoff`, `research`. Every other skill is in `engineering`.
+
 ## Parts
 
 | Part | What it hands on | Required |

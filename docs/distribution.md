@@ -29,6 +29,35 @@ Selection records `.agents/skills-manifest.json`. Use `select --all` for every r
 }
 ```
 
+## Take one section
+
+The catalog divides the skills into sections by each row's `group`: `core` for work of any kind and `engineering` for software projects. A section's skills bring their required dependencies, also from another section; `core` requires nothing outside itself.
+
+```bash
+python3 tools/skills.py list --section core
+python3 tools/setup.py --project /path/to/project --ref FULL_COMMIT_SHA --section core
+python3 tools/setup.py --project /path/to/project --ref FULL_COMMIT_SHA --section core --apply
+```
+
+`--section` is repeatable. A section with no released skill at the selected revision, including every revision from before sections, stops the command before it writes. `skills.py select --section` adds a section's skills to the manifest like repeated `--skill`, keeps their enabled features and cannot be combined with `--all` or `--skill`.
+
+Setup records its choice as `sections` in `.agents/skills-manifest.json`:
+
+```json
+{
+  "schema_version": 1,
+  "installation": "copies",
+  "sections": ["core"]
+}
+```
+
+- Setup without `--section` uses the recorded choice. With none recorded it installs every released skill.
+- Kit skills outside the chosen sections, such as ones added with `select --skill` or moved to another section by a release, stay installed and follow the selected revision. Only a skill that left the Kit is removed.
+- Choosing more sections is a normal change. A choice that would leave out selected or installed skills is refused before writing, with their names. To give them up, delete their folders and their entries in `skills-manifest.json` and `skills-lock.json`, then choose again.
+- `skills.py` neither reads nor changes `sections`.
+
+**Older tools ignore `sections`.** A setup tool from a revision before sections, run without knowing the key, installs every released skill and so widens the set. It leaves the key in place. Afterwards the extra skills count as the project's own and stay, as above. Run the setup tool of the selected revision or a later one.
+
 ## Preview, install, adopt, check
 
 ```bash

@@ -18,6 +18,8 @@ python3 tools/skills.py check --project "$project"
 
 The first command shows what will change: one line per skill; `--full` prints the complete diff. The second applies it. The command installs the skills only. It makes no project decisions, and the setup skill writes `AGENTS.md` in the next step. It leaves your instructions and files alone, and repeating it with the same SHA gives an empty diff. Add `--client both` for two clients. To take just one skill, use [selection with dependencies](distribution.md).
 
+For work without code, such as research, writing or teaching, add `--section core`: setup installs only the general skills, the folder need not be a Git repository, and later runs keep that choice. `core` has no `$setup-project`, so skip the next step and write the project's instructions yourself. [Sections](distribution.md#take-one-section)
+
 ## Configure the project
 
 Open a session in the project and invoke `$setup-project`. The skill explores the project and runs a short interview, leading each section with an answer you can accept in a word:

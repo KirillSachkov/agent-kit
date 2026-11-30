@@ -2,7 +2,7 @@
 
 [Русский](README.md)
 
-Agent Kit brings a development workflow to a new or existing project. Set up the complete set of practices or select one skill with its dependencies. Each project owns its start rules, checks and acceptance authority.
+Agent Kit brings a development workflow to a new or existing project. Set up the complete set of practices, take one section or select one skill with its dependencies. Each project owns its start rules, checks and acceptance authority.
 
 ## First installation
 
@@ -17,6 +17,16 @@ python3 tools/setup.py --project /path/to/project --ref "$kit_ref" --apply
 After setup, a fresh agent can read the project instructions and explain how to take the first task through the owner's decision. Requires Git and Python 3.11+. [Start a project](docs/first-project.en.md) · [Parts map](docs/parts.en.md)
 
 Use `$deliver` on a finished branch to run the checks and present the change for acceptance or merge it under the project’s rules. For an agreed ticket or spec, the experimental `$run-pipeline` leads the work from implementation to owner acceptance. [Two ways to work](experiments/factory/README.md)
+
+## Take one section
+
+The `core` section holds seven skills for work of any kind, with or without code. `engineering` holds the rest. Without `--section` setup installs both.
+
+```bash
+python3 tools/setup.py --project /path/to/project --ref "$kit_ref" --section core --apply
+```
+
+Setup remembers the choice and does not narrow an existing set. [Sections](docs/distribution.md#take-one-section)
 
 ## Select one skill
 
