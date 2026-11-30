@@ -17,11 +17,17 @@ import upstream  # noqa: E402
 
 SECTIONS = ("core", "engineering")
 # What a private machine or account leaves behind. A placeholder such as <home>/ or ~/ passes.
-PRIVATE = (
-    ("home directory path", re.compile(r"/(?:Users|home)/[^\s/<>()|&;,:*\"'`$@{\\]+")),
-    ("private home variable", re.compile(r"\b[A-Z][A-Z0-9]*_HOME_REPO\b")),
-)
-EMAIL = re.compile(r"[\w.%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+# A web address is passed over up to its query, so that its path is not taken for a directory.
+HOME_PATH = re.compile(r"https?://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s<>()|&;,:*\"'`$@{\\?#]*)?"
+                       r"|(/(?:Users|home)/[^\s/<>()|&;,:*\"'`$@{\\]+)")
+HOME_VARIABLE = re.compile(r"\b[A-Z][A-Z0-9]*_HOME_REPO\b")
+# An address is found from its @ in both directions: searching for the name first takes quadratic time.
+DOMAIN = re.compile(r"@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+LOCAL_PART = re.compile(r"[\w.%+-]+\Z")
+LOCAL_LIMIT = 64
+# name@2x.png is an image scale and name@1.0.0-rc.one a package version.
+NOT_A_DOMAIN = re.compile(r"\d+x\.(?:png|jpe?g|gif|webp|svg|avif)\Z|\d+\.\d+\.\d+", re.I)
+SSH_PATH = re.compile(r":[\w~/.]")
 TEST_DOMAIN = re.compile(r"(?:^|\.)(?:example\.(?:com|net|org)|example|invalid|test|localhost)$", re.I)
 
 
@@ -108,11 +114,22 @@ def section_errors(items):
     return errors
 
 
-def private_findings(text):
+def email_addresses(text):
+    for match in DOMAIN.finditer(text):
+        name = LOCAL_PART.search(text[max(0, match.start() - LOCAL_LIMIT):match.start()])
+        if not name or NOT_A_DOMAIN.match(match[1]) or TEST_DOMAIN.search(match[1]):
+            continue
+        if name[0] == "git" and SSH_PATH.match(text, match.end()):  # the remote git@host:path
+            continue
+        yield name[0] + match[0]
+
+
+def private_findings(text, emails=True):
     """Name private traces in one line of a public file."""
-    found = [(kind, match[0]) for kind, pattern in PRIVATE for match in pattern.finditer(text)]
-    found += [("email address", match[0]) for match in EMAIL.finditer(text)
-              if not TEST_DOMAIN.search(match[1]) and not match[0].startswith("git@")]  # an SSH remote
+    found = [("home directory path", match[1]) for match in HOME_PATH.finditer(text) if match[1]]
+    found += [("private home variable", match[0]) for match in HOME_VARIABLE.finditer(text)]
+    if emails:
+        found += [("email address", address) for address in email_addresses(text)]
     return found
 
 
@@ -129,8 +146,10 @@ def privacy_errors():
             text = path.read_bytes().decode(errors="replace")
         else:
             continue  # deleted in the working tree
+        # A frozen license keeps its authors' addresses; it may not be edited.
+        emails = not (name.startswith("provenance/upstream/") and path.name.split(".")[0] == "LICENSE")
         for number, line in enumerate([name, *text.splitlines()]):
-            errors.extend(f"{name}:{number or 'name'}: {kind}: {value}" for kind, value in private_findings(line))
+            errors.extend(f"{name}:{number or 'name'}: {kind}: {value}" for kind, value in private_findings(line, emails))
     return errors
 
 
