@@ -116,16 +116,30 @@ def recorded_sections(manifest):
     return sections
 
 
-def refuse_narrowing(project, catalog, catalog_dir, ref, released, sections, manifest, installed):
+def selected_by_hand(catalog, catalog_dir, manifest, names):
+    """A selection made with skills.py that never took every released skill: nothing but the skills named."""
+    for ref in {entry["ref"] for entry in manifest["skills"] if entry["provider"] == PROVIDER}:
+        rows = skills.release(catalog, catalog_dir, PROVIDER, ref)[1]
+        if names >= {name for name, row in rows.items() if not row.get("internal")}:
+            return False
+    return True
+
+
+def refuse_narrowing(project, catalog, catalog_dir, ref, released, sections, manifest, installed, set_up):
     """A new choice may not leave a skill the project has without a section that brings it."""
     entries = [skills.skill_entry(PROVIDER, ref, name) for name in skills.section_skills(released.values(), sections)]
     covered = skills.resolve_manifest(
         {"schema_version": 1, "skills": entries, "selection_features": manifest.get("selection_features", {})},
         catalog, catalog_dir)["skills"]
-    present = manifest.get("skills", []) + [entry for destination, entry in installed.items()
-                                            if skills.safe_path(project, destination).is_dir()]
-    outside = {entry["skill"] for entry in present if entry["provider"] == PROVIDER and entry["skill"] in released}
-    outside -= {entry["skill"] for entry in covered}
+    def names(entries):
+        return {entry["skill"] for entry in entries if entry["provider"] == PROVIDER}
+
+    selected = names(manifest["skills"])
+    present = selected | names(entry for destination, entry in installed.items()
+                               if skills.safe_path(project, destination).is_dir())
+    outside = (present & set(released)) - names(covered)
+    if not set_up and "sections" not in manifest and selected_by_hand(catalog, catalog_dir, manifest, present):
+        outside -= selected  # setup keeps these beside the sections; it never promised the project more
     if outside:
         raise ERROR(f"The choice of {', '.join(sections)} leaves out selected skills: {', '.join(sorted(outside))}. "
                     "Name the sections they belong to as well; see docs/distribution.md for giving them up.")
@@ -155,12 +169,14 @@ def build_plan(project, ref, client, sections=()):
     catalog = skills.read_json(catalog_dir / "catalog.json")
     released = skills.release(catalog, catalog_dir, PROVIDER, ref)[1]
     current = skills.safe_path(project, MANIFEST)
-    current = skills.read_json(current) if current.exists() else {}
+    current = skills.read_json(current) if current.exists() else {"schema_version": 1, "skills": []}
+    skills.root_entries(current)
     recorded = json.loads(read_optional(project, ".agents/skills-lock.json") or b"{}").get("skills", {})
     earlier = recorded_sections(current)
-    chosen = sorted(set(sections)) or earlier or []
+    chosen = sorted(set(sections or earlier or ()))
     if sections and not (earlier and set(earlier) <= set(chosen)):
-        refuse_narrowing(project, catalog, catalog_dir, ref, released, chosen, current, recorded)
+        refuse_narrowing(project, catalog, catalog_dir, ref, released, chosen, current, recorded,
+                         set_up=old_state is not None)
     manifest = skills.select_manifest(project, catalog, catalog_dir, PROVIDER, ref, None, client,
                                       sections=chosen, keep=True)
     if chosen:

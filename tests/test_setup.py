@@ -575,6 +575,76 @@ sys.exit(setup.main(sys.argv[1:]))
         self.assertEqual(self.installed(), {"probe"})
         self.assertIn("No changes.", self.setup("--apply"))
 
+    def test_a_section_joins_skills_selected_by_hand(self):
+        self.release_sections()
+        self.skill_command("select", "--ref", self.ref, "--skill", "tdd", "--apply")
+        self.skill_command("install")
+        self.setup("--section", "core", "--apply")
+        self.assertEqual(self.installed(), {"interview", "method", "notes", "tdd"})
+        self.assertEqual(self.manifest()["sections"], ["core"])
+        self.skill_command("check")
+        self.assertIn("No changes.", self.setup("--apply"))
+
+    def test_a_complete_selection_made_by_hand_is_not_narrowed_at_a_later_release(self):
+        self.release_sections()
+        self.skill_command("select", "--ref", self.ref, "--all", "--apply")
+        self.add_skill("review")
+        self.ref = self.release("Add a skill, so that the selection is no longer all of them")
+        before = self.snapshot()
+        self.assertIn("leaves out selected skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_an_incomplete_set_that_setup_installed_is_not_one_made_by_hand(self):
+        self.release_sections()
+        self.setup("--apply")
+        manifest_path, lock_path = (self.project / f".agents/skills-{name}.json" for name in ("manifest", "lock"))
+        manifest, lock = self.manifest(), json.loads(lock_path.read_bytes())
+        shutil.rmtree(self.project / ".agents/skills/probe")
+        manifest["skills"] = [entry for entry in manifest["skills"] if entry["skill"] != "probe"]
+        del lock["skills"][".agents/skills/probe"]
+        manifest_path.write_text(json.dumps(manifest))
+        lock_path.write_text(json.dumps(lock))
+        self.assertIn("leaves out selected skills: tdd.", self.setup("--section", "core", "--apply", status=1))
+        (self.project / ".agents/setup-lock.json").unlink()
+        manifest_path.write_text(json.dumps({**manifest, "sections": ["engineering"]}))
+        before = self.snapshot()
+        self.assertIn("leaves out selected skills: tdd.", self.setup("--section", "core", "--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_copies_missing_from_a_manifest_made_by_hand_still_count_as_narrowing(self):
+        self.release_sections()
+        for name in ("probe", "tdd"):
+            self.skill_command("select", "--ref", self.ref, "--skill", name, "--apply")
+        self.skill_command("install")
+        path = self.project / ".agents/skills-manifest.json"
+        manifest = self.manifest()
+        manifest["skills"] = [entry for entry in manifest["skills"] if entry["skill"] != "probe"]
+        path.write_text(json.dumps(manifest))
+        before = self.snapshot()
+        self.assertIn("leaves out selected skills: probe.", self.setup("--section", "core", "--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_manifest_without_a_skills_array_is_named_invalid(self):
+        self.release_sections()
+        path = self.project / ".agents/skills-manifest.json"
+        path.parent.mkdir()
+        for skills in (None, {}, "core"):
+            for flags in (("--section", "core"), ()):
+                with self.subTest(skills=skills, flags=flags):
+                    path.write_text(json.dumps({"schema_version": 1, "skills": skills}))
+                    before = self.snapshot()
+                    self.assertIn("setup: Invalid existing manifest", self.setup(*flags, "--apply", status=1))
+                    self.assertEqual(self.snapshot(), before)
+
+    def test_recorded_sections_are_kept_sorted_and_single(self):
+        self.release_sections()
+        self.setup("--section", "core", "--section", "engineering", "--apply")
+        path = self.project / ".agents/skills-manifest.json"
+        path.write_text(json.dumps({**self.manifest(), "sections": ["engineering", "core", "engineering"]}))
+        self.setup("--apply")
+        self.assertEqual(self.manifest()["sections"], ["core", "engineering"])
+        self.assertIn("No changes.", self.setup("--apply"))
+
     def test_installer_failure_restores_setup_and_prior_backups(self):
         (self.project / "AGENTS.md").write_text("Keep project instructions.\n")
         self.setup("--apply")
