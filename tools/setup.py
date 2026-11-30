@@ -127,7 +127,7 @@ def refuse_narrowing(project, catalog, catalog_dir, ref, released, sections, man
     outside = {entry["skill"] for entry in present if entry["provider"] == PROVIDER and entry["skill"] in released}
     outside -= {entry["skill"] for entry in covered}
     if outside:
-        raise ERROR(f"The choice of {', '.join(sections)} leaves out installed skills: {', '.join(sorted(outside))}. "
+        raise ERROR(f"The choice of {', '.join(sections)} leaves out selected skills: {', '.join(sorted(outside))}. "
                     "Name the sections they belong to as well; see docs/distribution.md for giving them up.")
 
 

@@ -104,6 +104,21 @@ class ProjectStarterTest(unittest.TestCase):
             self.assertEqual(self.git(project, "status", "--porcelain"), "")
             self.check_status_command(project, "missing.txt", status=2, message="Input file is missing.")
 
+    def test_core_installs_into_an_empty_folder_without_code_or_git(self):
+        with tempfile.TemporaryDirectory(prefix="agent-kit-core-") as temporary:
+            project = Path(temporary)
+            ref = self.git(KIT, "rev-parse", "HEAD")
+            setup = [sys.executable, str(KIT / "tools/setup.py"), "--project", str(project), "--ref", ref]
+            self.run_command([*setup, "--section", "core", "--client", "both", "--apply"], KIT)
+            self.assertEqual({path.name for path in (project / ".agents/skills").iterdir()},
+                             {"grilling", "grill-me", "to-questionnaire", "teach", "writing-for-agents",
+                              "handoff", "research"})
+            self.assertEqual({path.name for path in project.iterdir()}, {".agents", ".claude"})
+            for skill in (project / ".claude/skills").iterdir():
+                self.assertTrue((skill / "SKILL.md").is_file())
+            self.run_command([sys.executable, str(KIT / "tools/skills.py"), "check", "--project", str(project)], KIT)
+            self.assertIn("No changes.", self.run_command([*setup, "--apply"], KIT))
+
 
 if __name__ == "__main__":
     unittest.main()

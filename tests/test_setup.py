@@ -442,14 +442,14 @@ class SetupTest(unittest.TestCase):
         before = self.snapshot()
         for flags in (("--section", "core"), ("--section", "core", "--apply")):
             report = self.setup(*flags, status=1)
-            self.assertIn("leaves out installed skills: probe, tdd.", report)
+            self.assertIn("leaves out selected skills: probe, tdd.", report)
             self.assertEqual(self.snapshot(), before)
         self.setup("--section", "engineering", "--section", "core", "--apply")  # covers what is there
         self.assertEqual(self.manifest()["sections"], ["core", "engineering"])
         before = self.snapshot()
-        self.assertIn("leaves out installed skills: interview, notes.",
+        self.assertIn("leaves out selected skills: interview, notes.",
                       self.setup("--section", "engineering", "--apply", status=1))
-        self.assertIn("leaves out installed skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
+        self.assertIn("leaves out selected skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
         self.assertEqual(self.snapshot(), before)
         self.assertIn("No changes.", self.setup("--apply"))
 
@@ -459,7 +459,7 @@ class SetupTest(unittest.TestCase):
         path, lock_path = (self.project / f".agents/skills-{name}.json" for name in ("manifest", "lock"))
         path.unlink()
         before = self.snapshot()
-        self.assertIn("leaves out installed skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
+        self.assertIn("leaves out selected skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
         self.assertEqual(self.snapshot(), before)
         lock = json.loads(lock_path.read_bytes())
         for name in ("probe", "tdd"):
@@ -470,6 +470,13 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(self.installed(), {"interview", "method", "notes"})
         self.setup("--section", "core", "--section", "engineering", "--apply")
         self.assertEqual(self.installed(), {"interview", "method", "notes", "probe", "tdd"})
+
+    def test_narrowing_looks_at_skills_selected_but_not_installed_yet(self):
+        self.release_sections()
+        self.skill_command("select", "--ref", self.ref, "--all", "--apply")
+        before = self.snapshot()
+        self.assertIn("leaves out selected skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
 
     def test_a_section_brings_what_it_requires_from_another(self):
         self.release_sections()
@@ -482,7 +489,7 @@ class SetupTest(unittest.TestCase):
         self.release_sections()
         self.setup("--section", "core", "--apply")
         before = self.snapshot()
-        self.assertIn("leaves out installed skills: interview, notes.",
+        self.assertIn("leaves out selected skills: interview, notes.",
                       self.setup("--section", "engineering", "--apply", status=1))
         self.assertEqual(self.snapshot(), before)
         self.setup("--section", "core", "--section", "engineering", "--apply")
