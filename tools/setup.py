@@ -106,7 +106,32 @@ class SetupPlan:
         return self.link and not self.link[1].is_symlink()
 
 
-def build_plan(project, ref, client):
+def recorded_sections(manifest):
+    """The sections an earlier setup was asked for, or None when the project takes every released skill."""
+    if "sections" not in manifest:
+        return None
+    sections = manifest["sections"]
+    if not isinstance(sections, list) or not sections or not all(isinstance(name, str) for name in sections):
+        raise ERROR(f"Invalid sections in {MANIFEST}: expected a list of section names")
+    return sections
+
+
+def refuse_narrowing(project, catalog, catalog_dir, ref, released, sections, manifest, installed):
+    """A new choice may not leave a skill the project has without a section that brings it."""
+    entries = [skills.skill_entry(PROVIDER, ref, name) for name in skills.section_skills(released.values(), sections)]
+    covered = skills.resolve_manifest(
+        {"schema_version": 1, "skills": entries, "selection_features": manifest.get("selection_features", {})},
+        catalog, catalog_dir)["skills"]
+    present = manifest.get("skills", []) + [entry for destination, entry in installed.items()
+                                            if skills.safe_path(project, destination).is_dir()]
+    outside = {entry["skill"] for entry in present if entry["provider"] == PROVIDER and entry["skill"] in released}
+    outside -= {entry["skill"] for entry in covered}
+    if outside:
+        raise ERROR(f"The choice of {', '.join(sections)} leaves out installed skills: {', '.join(sorted(outside))}. "
+                    "Name the sections they belong to as well; see docs/distribution.md for giving them up.")
+
+
+def build_plan(project, ref, client, sections=()):
     templates = pinned_templates(ref)
     starter = json.loads(templates.pop("starter.json", b"{}")).get("starter_version", 1)
     if starter != STARTER_VERSION:
@@ -129,10 +154,22 @@ def build_plan(project, ref, client):
     catalog_dir = KIT / "skills"
     catalog = skills.read_json(catalog_dir / "catalog.json")
     released = skills.release(catalog, catalog_dir, PROVIDER, ref)[1]
-    manifest = skills.select_manifest(project, catalog, catalog_dir, PROVIDER, ref, None, client, keep=True)
+    current = skills.safe_path(project, MANIFEST)
+    current = skills.read_json(current) if current.exists() else {}
+    recorded = json.loads(read_optional(project, ".agents/skills-lock.json") or b"{}").get("skills", {})
+    earlier = recorded_sections(current)
+    chosen = sorted(set(sections)) or earlier or []
+    if sections and not (earlier and set(earlier) <= set(chosen)):
+        refuse_narrowing(project, catalog, catalog_dir, ref, released, chosen, current, recorded)
+    manifest = skills.select_manifest(project, catalog, catalog_dir, PROVIDER, ref, None, client,
+                                      sections=chosen, keep=True)
+    if chosen:
+        reasons = manifest.pop("dependency_reasons", None)  # resolving keeps them last
+        manifest["sections"] = chosen
+        if reasons:
+            manifest["dependency_reasons"] = reasons
     # A skill that left the Kit is removed when the project never edited it. An edited copy is refused
     # like any other edited skill, so the owner reconciles it first.
-    recorded = json.loads(read_optional(project, ".agents/skills-lock.json") or b"{}").get("skills", {})
     departed = [entry["destination"] for entry in manifest["skills"]
                 if entry["provider"] == PROVIDER and entry["skill"] not in released
                 and skills.safe_path(project, entry["destination"]).is_dir()]
@@ -271,6 +308,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path, help="existing project directory (may be empty)")
     parser.add_argument("--ref", required=True, help="full locally available Agent Kit commit SHA")
+    parser.add_argument("--section", action="append", default=[], help="install only this catalog section and what it "
+                        "requires; repeatable. Recorded for later runs; without it, the recorded choice or every skill")
     parser.add_argument("--client", choices=("codex", "claude", "both"), help="project skill discovery clients")
     parser.add_argument("--apply", action="store_true", help="write the complete setup after preflight")
     parser.add_argument("--full", action="store_true", help="print every skill file difference, not one line per skill")
@@ -282,7 +321,7 @@ def main(argv=None):
         guard = skills.safe_path(project, ".agents/skills-sync.lock")
         if guard.exists():
             raise ERROR("Another installation holds skills-sync.lock; reconcile its owner before retrying")
-        result = build_plan(project, args.ref, args.client)
+        result = build_plan(project, args.ref, args.client, args.section)
         describe(result, project, args.ref, full=args.full)
         if not args.apply:
             return 0
@@ -295,7 +334,7 @@ def main(argv=None):
             except FileExistsError:
                 pass
             with skills.installation_guard(project):
-                latest = build_plan(project, args.ref, args.client)
+                latest = build_plan(project, args.ref, args.client, args.section)
                 if latest != result:
                     raise ERROR("Project changed during setup; preview the updated plan")
                 if latest.edits or latest.changed or latest.needs_link():

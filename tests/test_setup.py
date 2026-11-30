@@ -344,6 +344,151 @@ class SetupTest(unittest.TestCase):
         self.assertIn(".agents/skills/helper: no longer in the Kit; removed", self.setup("--apply"))
         self.assertFalse((self.project / ".agents/skills/helper").exists())
 
+    def release_sections(self):
+        """core: interview -> method, notes; engineering: probe, tdd -> method (core)."""
+        self.before_sections = self.ref
+        self.add_skill("interview", group="core", dependencies=[{"skill": "method", "reason": "Ask well."}])
+        self.add_skill("method", group="core")
+        self.add_skill("notes", group="core")
+        self.add_skill("tdd", dependencies=[{"skill": "method", "reason": "Ask first."}])
+        self.ref = self.release("Divide the skills into sections")
+
+    def installed(self):
+        return {path.name for path in (self.project / ".agents/skills").iterdir()}
+
+    def move_to_engineering(self, name):
+        catalog = self.provider / "skills/catalog.json"
+        inventory = json.loads(catalog.read_bytes())
+        next(row for row in inventory["skills"] if row["skill"] == name)["group"] = "engineering"
+        catalog.write_text(json.dumps(inventory))
+
+    def test_a_section_is_installed_recorded_and_used_by_the_next_setup(self):
+        self.release_sections()
+        self.assertIn("selected/.agents/skills-manifest.json", self.setup("--section", "core"))
+        self.assertEqual(list(self.project.iterdir()), [])
+        self.setup("--section", "core", "--client", "both", "--apply")
+        self.assertEqual(self.installed(), {"interview", "method", "notes"})
+        self.assertEqual(self.manifest()["sections"], ["core"])
+        self.skill_command("check")
+        before = self.snapshot()
+        self.assertIn("No changes.", self.setup("--apply"))
+        self.assertIn("No changes.", self.setup("--section", "core", "--section", "core", "--apply"))
+        self.assertEqual(self.snapshot(), before)
+        self.add_skill("review")
+        self.add_skill("map", group="core")
+        self.ref = self.release("Add a skill to each section")
+        self.setup("--apply")
+        self.assertEqual(self.installed(), {"interview", "method", "notes", "map"})
+
+    def test_setup_without_a_section_installs_everything(self):
+        self.release_sections()
+        self.setup("--apply")
+        self.assertEqual(self.installed(), {"interview", "method", "notes", "probe", "tdd"})
+        self.assertNotIn("sections", self.manifest())
+
+    def test_unknown_sections_and_revisions_without_them_do_not_write(self):
+        self.release_sections()
+        for sections in (("cores",), ("core", "cores"), ("",)):
+            with self.subTest(sections=sections):
+                flags = [flag for section in sections for flag in ("--section", section)]
+                self.assertIn("No released skills in section", self.setup(*flags, "--apply", status=1))
+        sectioned, self.ref = self.ref, self.before_sections
+        self.assertIn("No released skills in section 'core'", self.setup("--section", "core", "--apply", status=1))
+        self.assertEqual(list(self.project.iterdir()), [])
+        self.ref = sectioned
+        self.setup("--section", "core", "--apply")
+        before = self.snapshot()
+        self.ref = self.before_sections  # the recorded choice does not exist there either
+        self.assertIn("No released skills in section 'core'", self.setup("--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
+        manifest = self.project / ".agents/skills-manifest.json"
+        self.ref = sectioned
+        for invalid in ([], "core", [1], {}, None):
+            with self.subTest(invalid=invalid):
+                manifest.write_text(json.dumps({**self.manifest(), "sections": invalid}))
+                before = self.snapshot()
+                self.assertIn("Invalid sections", self.setup("--apply", status=1))
+                self.assertEqual(self.snapshot(), before)
+
+    def test_skills_outside_the_section_stay_and_follow_the_selected_revision(self):
+        self.release_sections()
+        self.setup("--section", "core", "--apply")
+        self.skill_command("select", "--ref", self.ref, "--skill", "tdd", "--apply")
+        self.skill_command("install")
+        self.assertIn("No changes.", self.setup("--apply"))
+        (self.provider / "skills/engineering/tdd/more.md").write_text("More\n")
+        self.move_to_engineering("notes")
+        self.ref = self.release("Change tdd and move notes out of core")
+        self.assertNotIn("no longer in the Kit", self.setup("--apply"))
+        self.assertEqual(self.installed(), {"interview", "method", "notes", "tdd"})
+        self.assertTrue((self.project / ".agents/skills/tdd/more.md").is_file())
+        self.assertEqual({entry["ref"] for entry in self.manifest()["skills"]}, {self.ref})
+        self.skill_command("check")
+        self.assertIn("No changes.", self.setup("--section", "core", "--apply"))
+        catalog = self.provider / "skills/catalog.json"
+        inventory = json.loads(catalog.read_bytes())
+        inventory["skills"] = [row for row in inventory["skills"] if row["skill"] not in ("tdd", "notes")]
+        catalog.write_text(json.dumps(inventory))
+        self.ref = self.release("Retire both")
+        report = self.setup("--apply")
+        for name in ("tdd", "notes"):
+            self.assertIn(f".agents/skills/{name}: no longer in the Kit; removed", report)
+        self.assertEqual(self.installed(), {"interview", "method"})
+        self.assertIn("No changes.", self.setup("--apply"))
+
+    def test_narrowing_is_refused_with_the_skills_it_would_leave_out(self):
+        self.release_sections()
+        self.setup("--apply")
+        before = self.snapshot()
+        for flags in (("--section", "core"), ("--section", "core", "--apply")):
+            report = self.setup(*flags, status=1)
+            self.assertIn("leaves out installed skills: probe, tdd.", report)
+            self.assertEqual(self.snapshot(), before)
+        self.setup("--section", "engineering", "--section", "core", "--apply")  # covers what is there
+        self.assertEqual(self.manifest()["sections"], ["core", "engineering"])
+        before = self.snapshot()
+        self.assertIn("leaves out installed skills: interview, notes.",
+                      self.setup("--section", "engineering", "--apply", status=1))
+        self.assertIn("leaves out installed skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
+        self.assertIn("No changes.", self.setup("--apply"))
+
+    def test_narrowing_looks_at_installed_copies_and_skills_can_be_given_up_by_hand(self):
+        self.release_sections()
+        self.setup("--apply")
+        path, lock_path = (self.project / f".agents/skills-{name}.json" for name in ("manifest", "lock"))
+        path.unlink()
+        before = self.snapshot()
+        self.assertIn("leaves out installed skills: probe, tdd.", self.setup("--section", "core", "--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
+        lock = json.loads(lock_path.read_bytes())
+        for name in ("probe", "tdd"):
+            shutil.rmtree(self.project / ".agents/skills" / name)
+            del lock["skills"][f".agents/skills/{name}"]
+        lock_path.write_text(json.dumps(lock))
+        self.setup("--section", "core", "--apply")
+        self.assertEqual(self.installed(), {"interview", "method", "notes"})
+        self.setup("--section", "core", "--section", "engineering", "--apply")
+        self.assertEqual(self.installed(), {"interview", "method", "notes", "probe", "tdd"})
+
+    def test_a_section_brings_what_it_requires_from_another(self):
+        self.release_sections()
+        self.setup("--section", "engineering", "--apply")
+        self.assertEqual(self.installed(), {"probe", "tdd", "method"})
+        self.assertEqual(list(self.manifest()["dependency_reasons"]), [".agents/skills/method"])
+        self.assertIn("No changes.", self.setup("--apply"))
+
+    def test_widening_the_recorded_choice_is_allowed(self):
+        self.release_sections()
+        self.setup("--section", "core", "--apply")
+        before = self.snapshot()
+        self.assertIn("leaves out installed skills: interview, notes.",
+                      self.setup("--section", "engineering", "--apply", status=1))
+        self.assertEqual(self.snapshot(), before)
+        self.setup("--section", "core", "--section", "engineering", "--apply")
+        self.assertEqual(self.installed(), {"interview", "method", "notes", "probe", "tdd"})
+        self.assertIn("No changes.", self.setup("--apply"))
+
     def test_installer_failure_restores_setup_and_prior_backups(self):
         (self.project / "AGENTS.md").write_text("Keep project instructions.\n")
         self.setup("--apply")
