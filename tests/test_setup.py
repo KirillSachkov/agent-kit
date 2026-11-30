@@ -211,6 +211,18 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def add_skill(self, name, **row):
+        catalog = self.provider / "skills/catalog.json"
+        inventory = json.loads(catalog.read_bytes())
+        inventory["skills"].append({"provider": "agent-kit", "skill": name, "group": "engineering", **row})
+        catalog.write_text(json.dumps(inventory))
+        folder = self.provider / "skills/engineering" / name
+        folder.mkdir()
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: The {name} fixture.\n---\n")
+
+    def manifest(self):
+        return json.loads((self.project / ".agents/skills-manifest.json").read_bytes())
+
     def snapshot(self):
         return {str(path.relative_to(self.project)): path.readlink() if path.is_symlink() else
                 path.read_bytes() if path.is_file() else None for path in self.project.rglob("*")}
@@ -289,6 +301,48 @@ class SetupTest(unittest.TestCase):
         (self.provider / "skills/engineering/probe/reference.txt").write_text("v2\n")
         self.ref = self.release("Change one file")
         self.assertRegex(self.setup(), r"/ probe, sha256 [0-9a-f]{12}, 1 changed file\n")
+
+    def test_only_a_skill_missing_from_the_selected_catalog_counts_as_retired(self):
+        self.add_skill("helper", internal=True)
+        self.ref = self.release("Add an internal skill")
+        self.skill_command("select", "--ref", self.ref, "--skill", "helper", "--apply")
+        self.setup("--apply")
+        (self.provider / "skills/engineering/probe/reference.txt").write_text("v2\n")
+        self.ref = self.release("Change another skill")
+        self.assertNotIn("no longer in the Kit", self.setup("--apply"))  # in the catalog, though full setup skips it
+        self.assertTrue((self.project / ".agents/skills/helper/SKILL.md").is_file())
+        self.assertIn(self.ref, [entry["ref"] for entry in self.manifest()["skills"] if entry["skill"] == "helper"])
+        self.skill_command("check")
+        self.assertIn("No changes.", self.setup("--apply"))
+
+    def test_a_dependency_stays_when_nothing_requires_it_and_retires_when_it_leaves_the_kit(self):
+        catalog = self.provider / "skills/catalog.json"
+        def require(*names):
+            inventory = json.loads(catalog.read_bytes())
+            inventory["skills"][0]["dependencies"] = [{"skill": name, "reason": "Fixture."} for name in names]
+            catalog.write_text(json.dumps(inventory))
+        self.add_skill("helper", internal=True)
+        require("helper")
+        self.ref = self.release("Require a helper")
+        self.setup("--apply")
+        self.assertIn(".agents/skills/helper", self.manifest()["dependency_reasons"])
+        require()
+        self.ref = self.release("Stop requiring it")
+        self.setup("--apply")
+        self.assertEqual({entry["skill"]: entry["ref"] for entry in self.manifest()["skills"]},
+                         {"probe": self.ref, "helper": self.ref})
+        self.assertIn("No changes.", self.setup("--apply"))
+        require("helper")
+        self.ref = self.release("Require it again")
+        (self.project / ".agents/skills-manifest.json").unlink()
+        self.setup("--apply")  # a dependency again, not a selection of the project's own
+        inventory = json.loads(catalog.read_bytes())
+        inventory["skills"].pop()
+        catalog.write_text(json.dumps(inventory))
+        require()
+        self.ref = self.release("Retire it")
+        self.assertIn(".agents/skills/helper: no longer in the Kit; removed", self.setup("--apply"))
+        self.assertFalse((self.project / ".agents/skills/helper").exists())
 
     def test_installer_failure_restores_setup_and_prior_backups(self):
         (self.project / "AGENTS.md").write_text("Keep project instructions.\n")

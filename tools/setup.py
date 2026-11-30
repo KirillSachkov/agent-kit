@@ -22,6 +22,7 @@ import skills
 
 KIT = Path(__file__).resolve().parents[1]
 LOCK = ".agents/setup-lock.json"
+PROVIDER = "agent-kit"
 MANIFEST = ".agents/skills-manifest.json"
 # The setup skill writes and maintains these; an earlier starter installed them.
 HANDED_OVER = ("docs/agents/project-settings.md",)
@@ -127,18 +128,20 @@ def build_plan(project, ref, client):
             edits.append(Edit(name, before, after))
     catalog_dir = KIT / "skills"
     catalog = skills.read_json(catalog_dir / "catalog.json")
-    manifest = skills.select_manifest(project, catalog, catalog_dir, "agent-kit", ref, None, client)
+    released = skills.release(catalog, catalog_dir, PROVIDER, ref)[1]
+    manifest = skills.select_manifest(project, catalog, catalog_dir, PROVIDER, ref, None, client, keep=True)
     # A skill that left the Kit is removed when the project never edited it. An edited copy is refused
     # like any other edited skill, so the owner reconciles it first.
     recorded = json.loads(read_optional(project, ".agents/skills-lock.json") or b"{}").get("skills", {})
-    retired = [entry["destination"] for entry in manifest["skills"]
-               if entry["ref"] != ref and skills.safe_path(project, entry["destination"]).is_dir()
-               and skills.digest(skills.folder_files(skills.safe_path(project, entry["destination"])))
-               == recorded.get(entry["destination"], {}).get("sha256")]
-    for entry in manifest["skills"]:
-        if entry["ref"] != ref and entry["destination"] not in retired \
-                and skills.safe_path(project, entry["destination"]).is_dir():
-            raise skills.SkillsError(f"Refusing locally edited copy: {entry['destination']}")
+    departed = [entry["destination"] for entry in manifest["skills"]
+                if entry["provider"] == PROVIDER and entry["skill"] not in released
+                and skills.safe_path(project, entry["destination"]).is_dir()]
+    retired = []
+    for destination in departed:
+        installed = skills.digest(skills.folder_files(skills.safe_path(project, destination)))
+        if installed != recorded.get(destination, {}).get("sha256"):
+            raise ERROR(f"Refusing locally edited copy: {destination}")
+        retired.append(destination)
     manifest["skills"] = [entry for entry in manifest["skills"] if entry["destination"] not in retired]
     for destination in retired:
         manifest.get("selection_features", {}).pop(destination, None)

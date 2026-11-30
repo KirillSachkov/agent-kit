@@ -208,7 +208,9 @@ def resolve_manifest(manifest, catalog, catalog_dir):
     return resolved
 
 
-def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, client, features=()):
+def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, client, features=(), keep=False):
+    """Add the named skills (None: every released one) to the project's manifest at ref. With keep, a skill
+    the project already has and the release still carries moves to ref too, so nothing falls behind or out."""
     _, rows = release(catalog, catalog_dir, provider_name, ref)
     select_all = names is None
     if select_all:
@@ -241,10 +243,22 @@ def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, cl
             selected_features[destination] = sorted(enabled)
         else:
             selected_features.pop(destination, None)
+
+    def keep_at_ref(entries):
+        for entry in entries:
+            if entry["provider"] == provider_name and entry["skill"] in rows:
+                roots[entry["destination"]] = {**entry, "ref": ref}
+
+    existing = list(manifest["skills"])
+    if keep:
+        keep_at_ref(list(roots.values()))
     # A skill that left this provider's catalog stays recorded at its old revision without pulling its
     # old dependencies in; the setup tool removes it, or refuses when the project edited it.
     left = [roots.pop(destination) for destination, entry in list(roots.items())
             if select_all and entry["provider"] == provider_name and entry["skill"] not in rows]
+    if keep:
+        left += [entry for entry in existing if entry not in left
+                 and entry["provider"] == provider_name and entry["skill"] not in rows]
     manifest["skills"] = list(roots.values())
     manifest.pop("dependency_reasons", None)
     if selected_features:
@@ -255,6 +269,11 @@ def select_manifest(project, catalog, catalog_dir, provider_name, ref, names, cl
         manifest["clients"] = ["codex", "claude"] if client == "both" else [client]
     client_discovery(project, manifest)
     resolved = resolve_manifest(manifest, catalog, catalog_dir)
+    if keep:  # a former dependency that nothing requires any more stays as the project's own selection
+        present = {entry["destination"] for entry in resolved["skills"] + left}
+        keep_at_ref(entry for entry in existing if entry["destination"] not in present)
+        manifest["skills"] = list(roots.values())
+        resolved = resolve_manifest(manifest, catalog, catalog_dir)
     resolved["skills"] += left
     return resolved
 
