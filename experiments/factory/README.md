@@ -9,7 +9,7 @@ An experiment in leading an agreed ticket or spec from "ready" to "PR waits for 
 - `bin/gh`: a local double of the GitHub CLI. It stores PRs, runs the fixture's CI on the pushed head and refuses every merge. `bin/orca` keeps trials away from the session application of the machine that runs them.
 - `bench.py`, `matrix.py`: prepare a disposable copy of the fixture with the Kit installed, run one trial, and grade it from git, the ticket file and the double's state. Nothing is graded from what an agent said.
 - `fake_agent.py`: a scripted agent, used by `tests/test_factory_experiment.py`.
-- `results/`: one JSON line per trial.
+- `results/`: one JSON line per trial; `<home>` stands for the home directory of the recording machine.
 
 ## Words
 

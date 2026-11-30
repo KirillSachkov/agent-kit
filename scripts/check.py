@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -15,6 +16,13 @@ sys.path.insert(0, str(ROOT / "tools"))
 import upstream  # noqa: E402
 
 SECTIONS = ("core", "engineering")
+# What a private machine or account leaves behind. A placeholder such as <home>/ or ~/ passes.
+PRIVATE = (
+    ("home directory path", re.compile(r"/(?:Users|home)/[^\s/<>()|&;,:*\"'`$@{\\]+")),
+    ("private home variable", re.compile(r"\b[A-Z][A-Z0-9]*_HOME_REPO\b")),
+)
+EMAIL = re.compile(r"[\w.%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+TEST_DOMAIN = re.compile(r"(?:^|\.)(?:example\.(?:com|net|org)|example|invalid|test|localhost)$", re.I)
 
 
 def git(*args):
@@ -97,6 +105,32 @@ def section_errors(items):
             if (item.get("group") == "core" and not dependency.get("reference")
                     and groups.get(dependency["skill"]) == "engineering"):
                 errors.append(f"{item['skill']}: a core skill depends on the engineering skill {dependency['skill']}")
+    return errors
+
+
+def private_findings(text):
+    """Name private traces in one line of a public file."""
+    found = [(kind, match[0]) for kind, pattern in PRIVATE for match in pattern.finditer(text)]
+    found += [("email address", match[0]) for match in EMAIL.finditer(text)
+              if not TEST_DOMAIN.search(match[1]) and not match[0].startswith("git@")]  # an SSH remote
+    return found
+
+
+def privacy_errors():
+    errors = []
+    listed = git("ls-files", "-z")
+    if listed.returncode:
+        return ["cannot list tracked files: " + listed.stderr.strip()]
+    for name in filter(None, listed.stdout.split("\0")):
+        path = ROOT / name
+        if path.is_symlink():
+            text = os.readlink(path)
+        elif path.is_file():
+            text = path.read_bytes().decode(errors="replace")
+        else:
+            continue  # deleted in the working tree
+        for number, line in enumerate([name, *text.splitlines()]):
+            errors.extend(f"{name}:{number or 'name'}: {kind}: {value}" for kind, value in private_findings(line))
     return errors
 
 
@@ -198,7 +232,7 @@ def check_structure():
 
 
 def main():
-    errors = check_structure()
+    errors = check_structure() + privacy_errors()
     if errors:
         print("\n".join(errors))
         return 1

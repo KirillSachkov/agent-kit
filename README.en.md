@@ -46,4 +46,4 @@ Selection shows why each dependency is included. For example, `implement` includ
 - The [parts map](docs/parts.en.md) shows the Kit's eight parts, the skills in each and the project files they read and write.
 - [Engineering skills](skills/README.md) supply procedures.
 - The [migration record](docs/migration.md) covers the preserved Agent Harness and Agent Clarity histories. Matt Pocock's skills retain their licenses, frozen source revision and adaptation diff. [Upstream maintenance](docs/upstream.md)
-- Run `python3 scripts/check.py` to check the catalog, source integrity and tool behavior on disposable projects.
+- Run `python3 scripts/check.py` to check the catalog, source integrity, personal paths and addresses in tracked files, and tool behavior on disposable projects.
