@@ -22,6 +22,14 @@ This is a prompt-driven skill, not a deterministic script. Explore, present what
 
 ## Process
 
+### Testing strategy only
+
+When the user asks to change only the testing strategy in a configured project, use this path and stop before the full interview.
+
+1. Read the project's testing instructions, the strategy linked from `docs/agents/project-settings.md`, the tests and the check commands. Reuse the project's guide. If none exists, use [testing.md](./testing.md) and Section G to draft `docs/agents/testing.md`.
+2. Show the proposed changes to the guide and its settings pointer. Ask about gaps in the testing strategy and get approval before writing.
+3. Apply only the approved edits and verify that the pointer leads to the guide. Leave other settings, root instructions, installed skills, pins and clients unchanged.
+
 ### 1. Explore
 
 Look at the current repo to understand its starting state. Read whatever exists; don't assume:
