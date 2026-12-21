@@ -39,6 +39,8 @@ Open a session in the project and invoke `$setup-project`. The skill explores th
 
 The skill shows a draft before writing. The result lives in `docs/agents/`: settings, tracker, labels, domain docs, testing strategy. Invoke the skill again to change a decision: it shows the current ones and asks only about what changes and about settings new in this Kit version. When the project needs behaviour checks, invoke `$create-verification-skill` afterwards.
 
+In a configured project, ask `$setup-project` to “update only the testing strategy”. It previews the guide and its link in the settings and leaves other decisions alone.
+
 ## Start work in a fresh session
 
 The table uses Codex commands. In Claude Code, start the message with a slash command such as `/to-tickets <spec>`. You can accept the spec and request the breakdown in that same message.
