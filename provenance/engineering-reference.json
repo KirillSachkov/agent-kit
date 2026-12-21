@@ -645,5 +645,13 @@
         "blob_at_review_base": "a288de488ba9dd819c5f7d7209b6b8aa08a5547f"
       }
     ]
+  },
+  "scoped_testing_2026_12_21": {
+    "review_base": "32ec03be96560b4982d9438ffeba8d7380881aaf",
+    "source_commit": "0850d3732fd5181b0bbd7272228c2b92d3b8d0a4",
+    "decisions": [
+      "Adapt the testing-only rerun from setup-harness to setup-project. Limit approved edits to the testing strategy and its pointer in the project settings."
+    ],
+    "matt_baseline_unchanged": true
   }
 }
