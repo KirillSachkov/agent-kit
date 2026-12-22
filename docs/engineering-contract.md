@@ -1,7 +1,7 @@
 # Portable procedures and project policy
 
 AI-first Platform is the reference for separating engineering procedures from its
-harness: [the reviewed main](https://github.com/KirillSachkov/ai-first-platform/tree/1ca63b8dbd8be327a3fd645e727573d539fe3c61).
+harness, as reviewed at `1ca63b8dbd8be327a3fd645e727573d539fe3c61`. Its repository was deleted in December 2026.
 Its compact procedures and native project pointers are the model, rather than the
 product-specific adaptations in Inside Platform. The reference is not copied blindly:
 contradictory lower steps about commit/review order, reset and cleanup are corrected.
