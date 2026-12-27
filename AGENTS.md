@@ -12,6 +12,8 @@ Session mode: main
 
 ## Work
 
+Tasks and ideas are Issues, their labels and rules: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+
 Write code, agent instructions, skills and commit messages in English. Keep the Russian and English human entrypoints consistent. Read `CODING_STANDARDS.md` before implementation or review and `docs/distribution.md` before changing installation behavior.
 
 For assigned work, preserve other writers, record a review base, run the affected behavioral tests and `python3 scripts/check.py`, commit, and obtain independent Standards and Spec review. The maintainer's assigned bootstrap and maintenance sessions may commit to `main`; contributors use a PR. Publication and archival require authority from the current assignment.
