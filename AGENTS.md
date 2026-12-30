@@ -19,6 +19,6 @@ When the shared `dev` pack is available separately, use its `to-spec` to record 
 
 Write code, agent instructions, skills and commit messages in English. Keep the Russian and English human entrypoints consistent. Read `CODING_STANDARDS.md` before implementation or review and `docs/distribution.md` before changing installation behavior.
 
-For assigned work, preserve other writers, record a review base, run the affected behavioral tests and `python3 scripts/check.py`, commit, and obtain independent Standards and Spec review.
+For assigned work, preserve other writers, record a review base, run `python3 scripts/check.py` and any affected behavioral tests it omits, commit, and obtain independent Standards and Spec review.
 
 For Show, always use a separate branch, even as the maintainer. Contributors use a PR. Only the maintainer's assigned bootstrap and maintenance sessions may commit directly to `main`, and only when the merge is authorized and the exact change has passed all required checks and independent reviews. Publication and archival require authority from the current assignment.
